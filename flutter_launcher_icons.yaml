@@ -1,0 +1,21 @@
+flutter_launcher_icons:
+  image_path: "assets/custom_icon.png"
+  image_path_ios: "assets/custom_icon.png"
+  
+  windows:
+    generate: true
+    image_path: "assets/custom_icon.png"
+    icon_size: 48
+  
+  macos:
+    generate: true
+    image_path: "assets/custom_icon.png"
+  
+  android:
+    generate: true
+    image_path: "assets/custom_icon.png"
+    notification_icon_background_color: "#FFFFFF"
+  
+  ios:
+    generate: true
+    image_path: "assets/custom_icon.png"

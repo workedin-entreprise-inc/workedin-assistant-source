@@ -1,0 +1,22 @@
+[Unit]
+Description=Workedin Assistant
+Requires=network.target
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/workedin-assistant --service
+# kill --tray and --server both
+ExecStop=pkill -f "workedin-assistant --"
+# below two lines do not work, have to use above one line
+#ExecStop=pkill -f "workedin-assistant --tray"
+#ExecStop=pkill -f "workedin-assistant --server"
+PIDFile=/run/workedin-assistant.pid
+KillMode=mixed
+TimeoutStopSec=30
+User=root
+LimitNOFILE=100000
+Environment="PULSE_LATENCY_MSEC=60" "PIPEWIRE_LATENCY=1024/48000"
+
+[Install]
+WantedBy=multi-user.target

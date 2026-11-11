@@ -1,0 +1,17 @@
+Workedin Assistant
+Copyright © 2026 Workedin Entreprise Inc.
+
+Workedin Assistant is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, version 3. It is distributed WITHOUT ANY WARRANTY.
+The full text of the licence is in the LICENCE file.
+
+Workedin Assistant is a modified version of RustDesk
+(https://github.com/rustdesk/rustdesk):
+  Copyright © Purslane Ltd. and the RustDesk contributors.
+  Licensed under the GNU Affero General Public License, version 3.
+
+Third-party components keep the copyright and licence notices in their own
+source files. The licences of the packages the app is built with are shown in
+the app, under About → Licences, which also links to the complete
+corresponding source code of each version.

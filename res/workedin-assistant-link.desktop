@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Workedin Assistant
+NoDisplay=true
+MimeType=x-scheme-handler/workedin-assistant;
+TryExec=workedin-assistant
+Exec=workedin-assistant %u
+Icon=workedin-assistant
+Terminal=false
+Type=Application
+StartupNotify=false
+StartupWMClass=workedin-assistant

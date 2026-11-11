@@ -1,0 +1,37 @@
+pkgname=workedin-assistant
+pkgver=1.4.4
+pkgrel=0
+epoch=
+pkgdesc=""
+arch=('x86_64')
+url=""
+license=('AGPL-3.0')
+groups=()
+depends=('gtk3' 'xdotool' 'libxcb' 'libxfixes' 'alsa-lib' 'libva' 'libappindicator-gtk3' 'pam' 'gst-plugins-base' 'gst-plugin-pipewire')
+makedepends=()
+checkdepends=()
+optdepends=()
+provides=()
+conflicts=()
+replaces=()
+backup=()
+options=()
+install=pacman_install
+changelog=
+noextract=()
+md5sums=() #generate with 'makepkg -g'
+
+package() {
+  if [[ ${FLUTTER} ]]; then
+	  mkdir -p "${pkgdir}/usr/share/workedin-assistant" && cp -r ${HBB}/flutter/build/linux/x64/release/bundle/* -t "${pkgdir}/usr/share/workedin-assistant"
+  fi
+  mkdir -p "${pkgdir}/usr/bin"
+  pushd ${pkgdir} && ln -s /usr/share/workedin-assistant/workedin-assistant usr/bin/workedin-assistant && popd
+  install -Dm 644 $HBB/res/workedin-assistant.service -t "${pkgdir}/usr/share/workedin-assistant/files"
+  install -Dm 644 $HBB/res/workedin-assistant.desktop -t "${pkgdir}/usr/share/workedin-assistant/files"
+  install -Dm 644 $HBB/res/workedin-assistant-link.desktop -t "${pkgdir}/usr/share/workedin-assistant/files"
+  install -Dm 644 $HBB/res/128x128@2x.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/workedin-assistant.png"
+  install -Dm 644 $HBB/res/128x128.png "${pkgdir}/usr/share/icons/hicolor/128x128/apps/workedin-assistant.png"
+  install -Dm 644 $HBB/res/64x64.png "${pkgdir}/usr/share/icons/hicolor/64x64/apps/workedin-assistant.png"
+  install -Dm 644 $HBB/res/32x32.png "${pkgdir}/usr/share/icons/hicolor/32x32/apps/workedin-assistant.png"
+}

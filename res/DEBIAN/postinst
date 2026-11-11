@@ -1,0 +1,29 @@
+#!/bin/bash
+
+set -e
+
+if [ "$1" = configure ]; then
+
+	INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
+	ln -f -s /usr/share/workedin-assistant/workedin-assistant /usr/bin/workedin-assistant
+	
+	if [ "systemd" == "$INITSYS" ]; then
+
+		if [ -e /etc/systemd/system/workedin-assistant.service ]; then
+			rm /etc/systemd/system/workedin-assistant.service /usr/lib/systemd/system/workedin-assistant.service /usr/lib/systemd/user/workedin-assistant.service >/dev/null  2>&1
+		fi
+		version=$(python3 -V 2>&1 | grep -Po '(?<=Python )(.+)')
+		parsedVersion=$(echo "${version//./}")
+        mkdir -p /usr/lib/systemd/system/
+		cp /usr/share/workedin-assistant/files/systemd/workedin-assistant.service /usr/lib/systemd/system/workedin-assistant.service
+		# try fix error in Ubuntu 18.04
+		# Failed to reload workedin-assistant.service: Unit workedin-assistant.service is not loaded properly: Exec format error.
+		# /usr/lib/systemd/system/workedin-assistant.service:10: Executable path is not absolute: pkill -f "workedin-assistant --"
+		if [ -e /usr/bin/pkill ]; then
+			sed -i "s|pkill|/usr/bin/pkill|g" /usr/lib/systemd/system/workedin-assistant.service
+		fi
+		systemctl daemon-reload
+		systemctl enable workedin-assistant
+		systemctl start workedin-assistant
+	fi
+fi

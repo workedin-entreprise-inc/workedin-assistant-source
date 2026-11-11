@@ -1,0 +1,5 @@
+/* The name Finder, the Dock and Launchpad show for workedin-assistant.app (WP-291).
+   The bundle and its executable keep the stable name the LaunchDaemon, the LaunchAgent
+   and the update scripts use. */
+CFBundleDisplayName = "Workedin Assistant";
+CFBundleName = "Workedin Assistant";
