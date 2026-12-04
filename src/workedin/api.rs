@@ -74,6 +74,13 @@ pub(super) fn url(path: &str) -> String {
     format!("{}{}{}", super::api_base(), API_PREFIX, path)
 }
 
+/// `url` on the sign-in host (`super::auth_base`, WO-69): where a social sign-in starts.
+/// The flow is session-bound on the platform, so it must start on the host the
+/// provider calls back to.
+fn sign_in_url(path: &str) -> String {
+    format!("{}{}{}", super::auth_base(), API_PREFIX, path)
+}
+
 /// `url` for a request that carries this computer's key: only on a Workedin server
 /// (`super::device_api_base`), else an error and the key isn't sent (WP-196).
 pub(super) fn device_url(path: &str) -> ResultType<String> {
@@ -256,7 +263,7 @@ pub fn oauth_login(provider: &str) -> ResultType<()> {
     listener.set_nonblocking(true)?;
 
     let redirect = format!("http://127.0.0.1:{port}/cb");
-    let mut auth_url = reqwest::Url::parse(&url(&format!("/auth/login/{provider}")))?;
+    let mut auth_url = reqwest::Url::parse(&sign_in_url(&format!("/auth/login/{provider}")))?;
     auth_url
         .query_pairs_mut()
         .append_pair("platform", "DESKTOP")
@@ -804,6 +811,18 @@ pub fn security_install_result(body: &Value) -> ResultType<()> {
     device_post("/assistant/security/install/result", body).map(|_| ())
 }
 
+/// This computer's backup agent install (WP-517): the agent installer and a registration
+/// token when it is to be installed now, or REMOVE. The body is never logged (token).
+pub fn backup_install_status(os: &str, arch: &str) -> ResultType<String> {
+    device_get(&format!("/assistant/backup/install?os={os}&arch={arch}"))
+}
+
+/// Report the backup agent install's progress/outcome: `{ state, agentId?, reason?,
+/// progress?, interrupted? }`; never the token.
+pub fn backup_install_result(body: &Value) -> ResultType<()> {
+    device_post("/assistant/backup/install/result", body).map(|_| ())
+}
+
 /// The platform's answer on an incoming connection (WP-191).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IncomingGate {
@@ -1121,6 +1140,9 @@ pub fn start_heartbeat() {
                     // computer. No-op unless elevated; polls at a relaxed cadence
                     // once protected so a later un-protect is noticed (WP-78).
                     super::install::poll_once();
+                    // Then the backup agent, once the security agent protects the
+                    // computer and the company has backup (WP-517).
+                    super::backup::poll_once();
                 }
                 if logged_in {
                     let n = INPUT_COUNT.swap(0, std::sync::atomic::Ordering::Relaxed);

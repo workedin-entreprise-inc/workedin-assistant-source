@@ -64,7 +64,7 @@ pub fn snapshot() -> workedin_update::activity::Activity {
         incoming_connections: crate::Connection::alive_conns().len(),
         outgoing_sessions: outgoing_sessions(),
         scan_running: SCANS.load(Ordering::SeqCst) > 0,
-        security_install_running: super::install::busy(),
+        security_install_running: super::install::busy() || super::backup::busy(),
         window_busy_until_ms: WINDOW_BUSY_UNTIL_MS.load(Ordering::SeqCst),
     }
 }

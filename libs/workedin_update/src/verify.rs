@@ -61,6 +61,11 @@ pub struct SignerPin {
     pub common_name: String,
     pub thumbprints: Vec<String>,
     pub ekus: Vec<String>,
+    /// Registration numbers an Extended Validation leaf may carry in its subject's
+    /// `serialNumber` (e.g. `CHE-113.666.835`), which the CA validated: they name the
+    /// company itself, so they last across its certificates. Only checked with the
+    /// issuing CA and root pinned too (see `agent_signature::windows_chain_signature`).
+    pub registrations: Vec<String>,
     /// Values given that can't be a pin, so were left out (see `is_identity_eku`).
     pub refused: Vec<String>,
 }
@@ -81,6 +86,14 @@ pub fn is_identity_eku(oid: &str) -> bool {
     arcs.len() == 4
         && arcs.iter().all(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit()))
         && arcs[0] != "1"
+}
+
+/// Whether `r` can be a company registration number: 6 to 40 letters, digits, `.`, `-`
+/// or `/`, with at least 6 digits (so a stray word or an empty value never pins).
+pub fn is_registration(r: &str) -> bool {
+    (6..=40).contains(&r.len())
+        && r.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'/'))
+        && r.bytes().filter(u8::is_ascii_digit).count() >= 6
 }
 
 fn is_thumbprint(t: &str) -> bool {
@@ -110,9 +123,24 @@ impl SignerPin {
         pin
     }
 
-    /// Whether anything can pass: a name and at least one thumbprint or identity EKU.
+    /// The pin with the EV registration numbers `list` (comma-separated) added; a value
+    /// that can't be one (see `is_registration`) is left out.
+    pub fn with_registrations(mut self, list: &str) -> SignerPin {
+        for r in list.split(',').map(str::trim).filter(|v| !v.is_empty()) {
+            if is_registration(r) {
+                self.registrations.push(r.to_string());
+            } else {
+                self.refused.push(r.to_string());
+            }
+        }
+        self
+    }
+
+    /// Whether anything can pass: a name and at least one thumbprint, identity EKU or
+    /// registration number.
     pub fn is_set(&self) -> bool {
-        !self.common_name.is_empty() && (!self.thumbprints.is_empty() || !self.ekus.is_empty())
+        !self.common_name.is_empty()
+            && (!self.thumbprints.is_empty() || !self.ekus.is_empty() || !self.registrations.is_empty())
     }
 }
 

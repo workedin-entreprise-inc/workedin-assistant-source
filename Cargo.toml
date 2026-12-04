@@ -1,6 +1,6 @@
 [package]
 name = "workedin-assistant"
-version = "1.4.11"
+version = "1.4.12"
 authors = ["Workedin Entreprise Inc. <workedin.inc@gmail.com>"]
 edition = "2021"
 build= "build.rs"

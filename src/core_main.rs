@@ -414,6 +414,16 @@ pub fn core_main() -> Option<Vec<String>> {
                 hbb_common::allow_err!(handler.join());
             }
             return None;
+        } else if args[0] == "--workedin-check-backup-installer" {
+            // Read-only: whether a backup agent installer passes the service's check (WP-517).
+            let code = match args.get(1) {
+                Some(path) => crate::workedin::backup::check_installer_file(path),
+                None => {
+                    println!("usage: --workedin-check-backup-installer <installer file>");
+                    2
+                }
+            };
+            std::process::exit(code);
         } else if args[0] == "--workedin-check-agent-installer" {
             // Read-only: whether a security agent installer passes the service's check.
             let code = match args.get(1) {

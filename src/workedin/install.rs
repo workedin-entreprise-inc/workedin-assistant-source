@@ -623,7 +623,7 @@ fn install_ready(url: &str, sha256: &str, token: &str) -> ResultType<()> {
     // it, then its signature checked on that very file. A refusal is reported FAILED
     // with a reason the owner can read, so it shows on the web; the platform hands
     // out READY again and the next attempt, after the backoff, downloads it afresh.
-    let staged = match stage_package(&bytes) {
+    let staged = match stage_installer(&bytes, INSTALLER_NAME) {
         Ok(s) => s,
         Err(reason) => {
             fail_before_install(&reason, false);
@@ -758,7 +758,8 @@ fn report_download(progress: u8) {
 /// Whether a mid-download progress report is due: the rarer of "every 10%" and
 /// "at most once per 3s" — i.e. BOTH a new 10-point bucket AND the min interval
 /// have passed. Pure → unit-testable. (0% and 100% are always sent separately.)
-fn progress_due(pct: u8, last_pct: u8, since: Duration) -> bool {
+/// The backup agent's download reports on the same cadence (WP-517).
+pub(super) fn progress_due(pct: u8, last_pct: u8, since: Duration) -> bool {
     pct >= last_pct.saturating_add(10) && since >= Duration::from_secs(PROGRESS_MIN_SECS)
 }
 
@@ -827,6 +828,8 @@ fn download_and_verify(url: &str, sha256_expected: &str) -> ResultType<Vec<u8>> 
 const INSTALLER_NAME: &str = "SentinelOneInstaller.exe";
 #[cfg(target_os = "macos")]
 const INSTALLER_NAME: &str = "SentinelOne.pkg";
+#[cfg(not(any(windows, target_os = "macos")))]
+const INSTALLER_NAME: &str = "SentinelOneInstaller";
 
 // ----- Whose installer it is (WP-332) ----------------------------------------------
 //
@@ -884,26 +887,34 @@ const UNVERIFIED_PACKAGE_REASON: &str = "The security agent installer's signatur
 
 /// The installer, written to a folder only SYSTEM/administrators (root on macOS) can
 /// change, so what was checked is what runs.
-struct Staged {
+pub(crate) struct Staged {
     dir: std::path::PathBuf,
-    path: std::path::PathBuf,
+    pub(crate) path: std::path::PathBuf,
 }
 
 impl Staged {
-    fn remove(&self) {
+    /// The staging folder: SYSTEM and administrators only on Windows, root only on macOS.
+    pub(crate) fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    pub(crate) fn remove(&self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
+/// The name every staging folder starts with (backup_logs.rs cleans up after them).
+pub(crate) const STAGING_PREFIX: &str = "wi-sec-";
+
 fn staging_dir() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("wi-sec-{}", uuid::Uuid::new_v4()))
+    std::env::temp_dir().join(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4()))
 }
 
 /// Write the package to a fresh folder that only SYSTEM and administrators can change.
 /// The system temp folder can let any user add files to the folders under it, and the
 /// installer would load a DLL planted next to it.
 #[cfg(windows)]
-fn stage_package(bytes: &[u8]) -> Result<Staged, String> {
+pub(crate) fn stage_installer(bytes: &[u8], name: &str) -> Result<Staged, String> {
     use std::io::Write;
     let dir = staging_dir();
     let staged = (|| -> std::io::Result<std::path::PathBuf> {
@@ -922,7 +933,7 @@ fn stage_package(bytes: &[u8]) -> Result<Staged, String> {
         if std::fs::read_dir(&dir)?.next().is_some() {
             return Err(std::io::Error::new(std::io::ErrorKind::Other, "staging folder not empty"));
         }
-        let path = dir.join(INSTALLER_NAME);
+        let path = dir.join(name);
         std::fs::File::create(&path)?.write_all(bytes)?;
         Ok(path)
     })();
@@ -937,11 +948,11 @@ fn stage_package(bytes: &[u8]) -> Result<Staged, String> {
 
 /// Write the package to a fresh root-only (0700) folder.
 #[cfg(target_os = "macos")]
-fn stage_package(bytes: &[u8]) -> Result<Staged, String> {
+pub(crate) fn stage_installer(bytes: &[u8], name: &str) -> Result<Staged, String> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     let dir = staging_dir();
-    let path = dir.join(INSTALLER_NAME);
+    let path = dir.join(name);
     let staged = (|| -> std::io::Result<()> {
         std::fs::create_dir_all(&dir)?;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
@@ -958,7 +969,7 @@ fn stage_package(bytes: &[u8]) -> Result<Staged, String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn stage_package(_bytes: &[u8]) -> Result<Staged, String> {
+pub(crate) fn stage_installer(_bytes: &[u8], _name: &str) -> Result<Staged, String> {
     Err("silent install is only supported on Windows and macOS".to_string())
 }
 

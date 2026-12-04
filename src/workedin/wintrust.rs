@@ -9,6 +9,7 @@ use windows::Win32::Security::Cryptography::{
     CertGetCertificateContextProperty, CertGetEnhancedKeyUsage, CertGetNameStringW,
     CERT_CONTEXT, CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG, CERT_KEY_IDENTIFIER_PROP_ID,
     CERT_NAME_ATTR_TYPE, CERT_SHA1_HASH_PROP_ID, CTL_USAGE, szOID_COMMON_NAME,
+    szOID_DEVICE_SERIAL_NUMBER,
 };
 use windows::Win32::Security::WinTrust::{
     WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
@@ -83,15 +84,19 @@ unsafe fn read_cert(cert: *const CERT_CONTEXT, leaf: bool) -> ChainCert {
         return ChainCert::default();
     }
     ChainCert {
-        common_name: common_name(cert),
+        common_name: subject_attr(cert, szOID_COMMON_NAME),
         thumbprint: property_hex(cert, CERT_SHA1_HASH_PROP_ID),
         key_id: property_hex(cert, CERT_KEY_IDENTIFIER_PROP_ID),
         ekus: if leaf { ekus(cert) } else { Vec::new() },
+        // The subject's serialNumber (2.5.4.5): an EV certificate's registration number,
+        // not the certificate's own serial number.
+        registration: if leaf { subject_attr(cert, szOID_DEVICE_SERIAL_NUMBER) } else { String::new() },
     }
 }
 
-unsafe fn common_name(cert: *const CERT_CONTEXT) -> String {
-    let oid = Some(szOID_COMMON_NAME.as_ptr() as *const core::ffi::c_void);
+/// The first value of a subject attribute (`oid`), empty when it has none.
+unsafe fn subject_attr(cert: *const CERT_CONTEXT, oid: windows::core::PCSTR) -> String {
+    let oid = Some(oid.as_ptr() as *const core::ffi::c_void);
     let len = CertGetNameStringW(cert, CERT_NAME_ATTR_TYPE, 0, oid, None);
     if len <= 1 {
         return String::new();

@@ -103,6 +103,8 @@ fn bake_env() {
         "ID_SERVER",
         "RELAY_SERVER",
         "API_SERVER",
+        // WO-69: optional sign-in host (see `workedin::auth_base`).
+        "AUTH_SERVER",
         "KEY",
         "WORKEDIN_REGION",
         "SOURCE_CODE_URL",

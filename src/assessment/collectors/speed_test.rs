@@ -248,14 +248,14 @@ mod tests {
 
     #[test]
     fn speed_test_base_takes_the_named_https_server_else_the_api() {
-        let api = "https://api.dev.workedin.ca";
-        assert_eq!(speed_test_base(Some("https://web.demo.workedin.ca"), api), "https://web.demo.workedin.ca");
+        let api = "https://api-dev.workedin.ca";
+        assert_eq!(speed_test_base(Some("https://demo.workedin.ca"), api), "https://demo.workedin.ca");
         assert_eq!(speed_test_base(Some(" https://workedin.ca/ "), api), "https://workedin.ca");
         // Not named, blank, or not https (the device's token goes with the requests).
         assert_eq!(speed_test_base(None, api), api);
         assert_eq!(speed_test_base(Some(""), api), api);
         assert_eq!(speed_test_base(Some("https://"), api), api);
-        assert_eq!(speed_test_base(Some("http://web.demo.workedin.ca"), api), api);
+        assert_eq!(speed_test_base(Some("http://demo.workedin.ca"), api), api);
         // Only a Workedin host, and only a bare host (no path, port or credentials).
         assert_eq!(speed_test_base(Some("https://example.com"), api), api);
         assert_eq!(speed_test_base(Some("https://notworkedin.ca"), api), api);
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(speed_test_base(Some("https://workedin.ca?x=1"), api), api);
         // The host the requests would really reach is the one checked.
         assert_eq!(speed_test_base(Some("https://evil.example\\.workedin.ca"), api), api);
-        assert_eq!(speed_test_base(Some("https://WEB.Demo.workedin.ca"), api), "https://web.demo.workedin.ca");
+        assert_eq!(speed_test_base(Some("https://DEMO.workedin.ca"), api), "https://demo.workedin.ca");
         assert_eq!(api_host(&speed_test_base(Some("https://workedin.ca"), api)), "workedin.ca");
     }
 

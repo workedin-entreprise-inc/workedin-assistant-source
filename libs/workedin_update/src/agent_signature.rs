@@ -137,6 +137,53 @@ pub const S1_PACKAGE_HOSTS: &str = "workedin.s3.ca-central-1.amazonaws.com,\
 /// The folder the platform stores agent installers under, in each bucket.
 pub const S1_PACKAGE_PATH: &str = "/security/agent-packages/";
 
+// ----- The backup agent's installer (WP-517) -------------------------------------
+//
+// Acronis' Windows agent installer comes from its own data centre (no checksum from the
+// platform), signed with an Extended Validation DigiCert certificate. It has no identity
+// EKU, and Acronis signs with more than one certificate at a time (26.11.43564 and
+// 26.11.43601 have different leaves with the same dates), so a thumbprint alone breaks
+// at Acronis' next certificate (WP-517). The durable pin is the company itself: the
+// leaf's name and its EV registration number (the subject's `serialNumber`, which
+// DigiCert validated), issued by a pinned DigiCert CA under a pinned root. The known
+// thumbprints are kept as an extra. A build can replace any list (`WORKEDIN_ACRONIS_*`).
+// The data centre writes the client's settings into the signature's certificate table,
+// outside what's signed, so the signature stays valid (checked on
+// AcronisCyberProtect_AgentForWindows_web.exe 26.11.43564 and 26.11.43601 from
+// ca02-cloud.acronis.com).
+
+/// The common name on Acronis' code-signing certificate.
+pub const ACRONIS_SIGNER: &str = "Acronis International GmbH";
+
+/// Acronis' company registration number (Swiss UID), in its EV certificates' subject
+/// (`serialNumber=CHE-113.666.835`, jurisdiction Schaffhausen, CH).
+pub const ACRONIS_REGISTRATIONS: &str = "CHE-113.666.835";
+
+/// SHA-1 thumbprints of Acronis' known code-signing certificates (both 2026-01-28 to
+/// 2029-01-21): an extra, not needed while the registration number is pinned.
+pub const ACRONIS_SIGNER_THUMBPRINTS: &str = "F8E5F0C01461B5802CA1C3E5439ED473C7BB30A7,\
+    DD7D28CECFE09359EB635248D52A6A53C050767E";
+
+/// The CAs that may issue it, by key identifier (comma-separated, so a CA change can be
+/// listed before Acronis signs with it): `DigiCert Trusted G4 Code Signing RSA4096
+/// SHA256 2021 CA1` (valid until 2036), the one on both known installers.
+pub const ACRONIS_ISSUER_KEY_IDS: &str = "BC6B22659D8C68E6E61E05F1D87225D4B8E048C0";
+
+/// The roots the chain may end at (SHA-1 thumbprints): `DigiCert Trusted Root G4`, and
+/// `DigiCert Assured ID Root CA`, which cross-signs G4. The installer carries only the
+/// leaf and its CA, so Windows picks the path above the CA itself, and a computer that
+/// trusts both may end at either (WP-517: a test PC with G4 in its root store built the
+/// chain through the cross-certificate). Either way the chain goes through the pinned
+/// CA, whose key only DigiCert can certify.
+pub const ACRONIS_ROOT_THUMBPRINTS: &str = "DDFB16CD4931C973A2037D3FC83A4D7D775D05E4,\
+    0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43";
+
+/// The data centres a client's backup account may be on (Workedin's is in Canada).
+pub const ACRONIS_HOSTS: &str = "ca02-cloud.acronis.com";
+
+/// Where a data centre serves its versioned agent installers.
+pub const ACRONIS_INSTALLER_PATH: &str = "/download/u/baas/";
+
 // WinVerifyTrust results (HRESULTs) that say something about the file.
 const CERT_E_REVOKED: u32 = 0x800B_010C;
 const CRYPT_E_REVOKED: u32 = 0x8009_2010;
@@ -196,6 +243,9 @@ pub struct ChainCert {
     pub key_id: String,
     /// Its EKUs (only read for the leaf).
     pub ekus: Vec<String>,
+    /// The subject's `serialNumber` attribute, an EV certificate's company registration
+    /// number (only read for the leaf; empty when it has none).
+    pub registration: String,
 }
 
 /// The CAs SentinelOne's chain must go through.
@@ -239,8 +289,9 @@ impl IssuerPin {
 }
 
 /// Whether the chain Windows built for a validly signed file (leaf first, root last) is
-/// SentinelOne's: the leaf is named as pinned and carries a pinned thumbprint or
-/// identity EKU, it was issued by a pinned CA, and the chain ends at a pinned root.
+/// the pinned publisher's: the leaf is named as pinned and carries a pinned thumbprint,
+/// identity EKU or EV registration number, it was issued by a pinned CA, and the chain
+/// ends at a pinned root.
 pub fn windows_chain_signature(
     chain: &[ChainCert],
     signer: &SignerPin,
@@ -259,11 +310,13 @@ pub fn windows_chain_signature(
         return Signature::NotOurs(format!("signed by {:?}", leaf.common_name));
     }
     let leaf_pinned = signer.thumbprints.iter().any(|t| *t == leaf.thumbprint)
-        || leaf.ekus.iter().any(|e| signer.ekus.contains(e));
+        || leaf.ekus.iter().any(|e| signer.ekus.contains(e))
+        || (!leaf.registration.is_empty() && signer.registrations.contains(&leaf.registration));
     if !leaf_pinned {
         return Signature::NotOurs(format!(
-            "{:?} without a pinned thumbprint or identity EKU",
-            leaf.common_name
+            "{:?} (thumbprint {}, registration {:?}) without a pinned thumbprint, identity EKU \
+             or registration number",
+            leaf.common_name, leaf.thumbprint, leaf.registration
         ));
     }
     if !issuer.key_ids.contains(&ca.key_id) {
@@ -495,6 +548,7 @@ mod tests {
                 .filter(|e| !e.is_empty())
                 .map(str::to_string)
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -676,5 +730,165 @@ mod tests {
         ] {
             assert!(!ok(bad), "{bad}");
         }
+    }
+
+    // ----- Acronis' backup agent installer (WP-517) --------------------------------
+
+    const ACRONIS_CA_KEY: &str = "BC6B22659D8C68E6E61E05F1D87225D4B8E048C0";
+    const ACRONIS_ROOT: &str = "DDFB16CD4931C973A2037D3FC83A4D7D775D05E4";
+
+    fn acronis_pin() -> SignerPin {
+        windows_pin(ACRONIS_SIGNER, ACRONIS_SIGNER_THUMBPRINTS, "").with_registrations(ACRONIS_REGISTRATIONS)
+    }
+
+    fn acronis_issuer() -> IssuerPin {
+        IssuerPin::new(ACRONIS_ISSUER_KEY_IDS, ACRONIS_ROOT_THUMBPRINTS)
+    }
+
+    /// Acronis' real chain, leaf first, with the leaf's thumbprint and registration number
+    /// given (26.11.43601: DD7D28CE…, 26.11.43564: F8E5F0C0…; both CHE-113.666.835).
+    fn acronis_chain(leaf_thumbprint: &str, registration: &str) -> Vec<ChainCert> {
+        vec![
+            ChainCert {
+                registration: registration.to_string(),
+                ..cert(
+                    "Acronis International GmbH",
+                    leaf_thumbprint,
+                    "64565DD095D8D6F2C7783679C60AE27F8028CE8F",
+                    "1.3.6.1.5.5.7.3.3",
+                )
+            },
+            cert(
+                "DigiCert Trusted G4 Code Signing RSA4096 SHA256 2021 CA1",
+                "F4AB64493FEAF833B1F6D30EF02D53FDBBB6CF8F",
+                ACRONIS_CA_KEY,
+                "",
+            ),
+            cert(
+                "DigiCert Trusted Root G4",
+                ACRONIS_ROOT,
+                "ECD7E382D2715D644CDF2E673FE7BA98AE1C0F4F",
+                "",
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_baked_acronis_pin_is_a_real_pin() {
+        let p = acronis_pin();
+        assert!(p.is_set());
+        assert!(p.refused.is_empty(), "{:?}", p.refused);
+        assert_eq!(p.registrations, vec!["CHE-113.666.835".to_string()]);
+        assert_eq!(p.thumbprints.len(), 2);
+        let i = acronis_issuer();
+        assert!(i.is_set() && i.refused.is_empty());
+    }
+
+    #[test]
+    fn acronis_installers_pass_whichever_of_its_certificates_signed_them() {
+        for leaf in [
+            "DD7D28CECFE09359EB635248D52A6A53C050767E", // 26.11.43601
+            "F8E5F0C01461B5802CA1C3E5439ED473C7BB30A7", // 26.11.43564
+            "0123456789ABCDEF0123456789ABCDEF01234567", // its next certificate
+        ] {
+            assert_eq!(
+                windows_chain_signature(&acronis_chain(leaf, "CHE-113.666.835"), &acronis_pin(), &acronis_issuer()),
+                Signature::Ours,
+                "{leaf}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_acronis_certificate_without_its_registration_needs_a_pinned_thumbprint() {
+        let unknown = "0123456789ABCDEF0123456789ABCDEF01234567";
+        assert!(matches!(
+            windows_chain_signature(&acronis_chain(unknown, ""), &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("without a pinned") && why.contains(unknown)
+        ));
+        // A known thumbprint still passes on its own.
+        assert_eq!(
+            windows_chain_signature(
+                &acronis_chain("DD7D28CECFE09359EB635248D52A6A53C050767E", ""),
+                &acronis_pin(),
+                &acronis_issuer()
+            ),
+            Signature::Ours
+        );
+    }
+
+    #[test]
+    fn another_company_on_the_same_ca_is_refused_even_with_acronis_name() {
+        // Same DigiCert CA and root, Acronis' name, another company's registration.
+        let unknown = "0123456789ABCDEF0123456789ABCDEF01234567";
+        assert!(matches!(
+            windows_chain_signature(&acronis_chain(unknown, "CHE-999.999.999"), &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(_)
+        ));
+        // Another name with Acronis' registration.
+        let mut chain = acronis_chain(unknown, "CHE-113.666.835");
+        chain[0].common_name = "Acronis Internationa1 GmbH".to_string();
+        assert!(matches!(
+            windows_chain_signature(&chain, &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("signed by")
+        ));
+    }
+
+    #[test]
+    fn acronis_registration_counts_only_under_its_pinned_ca_and_root() {
+        let mut other_ca = acronis_chain("DD7D28CECFE09359EB635248D52A6A53C050767E", "CHE-113.666.835");
+        other_ca[1].key_id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string();
+        assert!(matches!(
+            windows_chain_signature(&other_ca, &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("not a pinned CA")
+        ));
+        let mut other_root = acronis_chain("DD7D28CECFE09359EB635248D52A6A53C050767E", "CHE-113.666.835");
+        other_root[2].thumbprint = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".to_string();
+        assert!(matches!(
+            windows_chain_signature(&other_root, &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("not the pinned root")
+        ));
+    }
+
+    #[test]
+    fn acronis_chain_through_digicerts_cross_certificate_passes() {
+        // What a computer that ends at the older root builds: leaf, CA, G4 cross-signed
+        // by Assured ID, Assured ID Root CA.
+        let mut chain = acronis_chain("DD7D28CECFE09359EB635248D52A6A53C050767E", "CHE-113.666.835");
+        chain.pop();
+        chain.push(cert("DigiCert Trusted Root G4", &"C".repeat(40), "ECD7E382D2715D644CDF2E673FE7BA98AE1C0F4F", ""));
+        chain.push(cert(
+            "DigiCert Assured ID Root CA",
+            "0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43",
+            "45EBA2AFF492CB82312D518BA7A7219DF36DC80F",
+            "",
+        ));
+        assert_eq!(windows_chain_signature(&chain, &acronis_pin(), &acronis_issuer()), Signature::Ours);
+        // The CA is the certificate right above the leaf: a pinned key further up does
+        // not stand in for it.
+        let mut wrong_ca = chain.clone();
+        wrong_ca[1].key_id = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string();
+        wrong_ca[2].key_id = ACRONIS_ISSUER_KEY_IDS.to_string();
+        assert!(matches!(
+            windows_chain_signature(&wrong_ca, &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("not a pinned CA")
+        ));
+        // Another DigiCert root above it is still refused.
+        let last = chain.len() - 1;
+        chain[last].common_name = "DigiCert Global Root CA".to_string();
+        chain[last].thumbprint = "A8985D3A65E5E5C4B2D7D66D40C6DD2FB19C5436".to_string();
+        assert!(matches!(
+            windows_chain_signature(&chain, &acronis_pin(), &acronis_issuer()),
+            Signature::NotOurs(why) if why.contains("not the pinned root")
+        ));
+    }
+
+    #[test]
+    fn a_registration_pin_must_look_like_one() {
+        let p = windows_pin(ACRONIS_SIGNER, "", "").with_registrations("CHE-113.666.835, GmbH, , 12345");
+        assert_eq!(p.registrations, vec!["CHE-113.666.835".to_string()]);
+        assert_eq!(p.refused, vec!["GmbH".to_string(), "12345".to_string()]);
+        // Only a name, nothing else: pins nothing.
+        assert!(!windows_pin(ACRONIS_SIGNER, "", "").with_registrations("").is_set());
     }
 }

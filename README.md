@@ -1,4 +1,4 @@
-# Workedin Assistant: source code (v1.4.11)
+# Workedin Assistant: source code (v1.4.12)
 
 This repository is a **read-only mirror** of the source code of the Workedin
 Assistant, published to meet the GNU Affero General Public License v3

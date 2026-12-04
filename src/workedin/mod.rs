@@ -8,6 +8,8 @@
 
 pub mod activity;
 pub mod api;
+pub mod backup;
+mod backup_logs;
 pub mod install;
 pub mod ipc_guard;
 pub mod outbox;
@@ -98,6 +100,31 @@ fn pick_device_base(stored: &str, baked: &str, allow_local: bool) -> Option<Stri
         .into_iter()
         .filter(|base| !base.trim().is_empty())
         .find_map(|base| workedin_origin(base).or_else(|| local(base)))
+}
+
+/// Where a social sign-in (Google / Apple / Facebook) starts, WO-69: the build-baked
+/// `AUTH_SERVER`, the dedicated sign-in host (`https://auth.workedin.ca`, DEV
+/// `https://auth-dev.workedin.ca`), same shape as `API_SERVER` (no `/api/v1`). It is
+/// the same platform; sign-in runs there so a change of API host never breaks the
+/// providers' registered redirect URIs. Falls back to `api_base()` (as before) when
+/// it is unset or not a Workedin origin.
+pub fn auth_base() -> String {
+    pick_auth_base(
+        &api_base(),
+        option_env!("API_SERVER").unwrap_or_default(),
+        option_env!("AUTH_SERVER").unwrap_or_default(),
+    )
+}
+
+/// `auth_base` without the config. The baked sign-in host is used only while the
+/// API base is the build's own baked one: the OAuth tokens then come from the same
+/// environment the API calls go to. A base pointed elsewhere (a debug build on a
+/// local backend) signs in on that base. Pure.
+fn pick_auth_base(api_base: &str, baked_api: &str, baked_auth: &str) -> String {
+    match (workedin_origin(baked_auth), workedin_origin(baked_api)) {
+        (Some(auth), Some(api)) if api == api_base => auth,
+        _ => api_base.to_string(),
+    }
 }
 
 /// `https://<host>` when `url` is a bare https origin on workedin.ca or one of its
@@ -661,14 +688,14 @@ mod tests {
 
     #[test]
     fn a_paired_computer_sends_its_key_only_to_a_workedin_server() {
-        let dev = "https://api.dev.workedin.ca";
+        let dev = "https://api-dev.workedin.ca";
         assert_eq!(pick_device_base(dev, "", false).as_deref(), Some(dev));
-        assert_eq!(pick_device_base("https://api.dev.workedin.ca/", "", false).as_deref(), Some(dev));
+        assert_eq!(pick_device_base("https://api-dev.workedin.ca/", "", false).as_deref(), Some(dev));
         // A stored base elsewhere is ignored for the baked one, or for none.
         assert_eq!(pick_device_base("https://evil.example", dev, false).as_deref(), Some(dev));
         assert_eq!(pick_device_base("https://evil.example", "", false), None);
-        assert_eq!(pick_device_base("http://api.dev.workedin.ca", "", false), None);
-        assert_eq!(pick_device_base("https://api.dev.workedin.ca:8443", "", false), None);
+        assert_eq!(pick_device_base("http://api-dev.workedin.ca", "", false), None);
+        assert_eq!(pick_device_base("https://api-dev.workedin.ca:8443", "", false), None);
         assert_eq!(pick_device_base("https://workedin.ca.evil.example", "", false), None);
         // Local development only in a debug build.
         assert_eq!(pick_device_base("http://localhost:8080", "", false), None);
@@ -679,6 +706,39 @@ mod tests {
         );
         assert_eq!(pick_device_base("", "", true).as_deref(), Some(DEFAULT_API_SERVER));
         assert_eq!(pick_device_base("https://evil.example", "", true).as_deref(), Some(DEFAULT_API_SERVER));
+    }
+
+    #[test]
+    fn sign_in_starts_on_the_baked_auth_host() {
+        assert_eq!(
+            pick_auth_base("https://api-dev.workedin.ca", "https://api-dev.workedin.ca", "https://auth-dev.workedin.ca/"),
+            "https://auth-dev.workedin.ca"
+        );
+        assert_eq!(
+            pick_auth_base("https://api.workedin.ca", "https://api.workedin.ca/", "https://auth.workedin.ca"),
+            "https://auth.workedin.ca"
+        );
+    }
+
+    #[test]
+    fn sign_in_falls_back_to_the_api_base() {
+        // Not baked (older pipelines, local .env without it).
+        assert_eq!(
+            pick_auth_base("https://api.workedin.ca", "https://api.workedin.ca", ""),
+            "https://api.workedin.ca"
+        );
+        // Never a host that isn't ours, nor a non-bare / non-https one.
+        for bad in ["https://evil.example", "http://auth.workedin.ca", "https://auth.workedin.ca/api/v1", "https://auth.workedin.ca:8443"] {
+            assert_eq!(pick_auth_base("https://api.workedin.ca", "https://api.workedin.ca", bad), "https://api.workedin.ca");
+        }
+        // The API base was pointed elsewhere (debug build on a local backend): sign in there,
+        // not on the baked environment's sign-in host.
+        assert_eq!(
+            pick_auth_base("http://localhost:8080", "https://api-dev.workedin.ca", "https://auth-dev.workedin.ca"),
+            "http://localhost:8080"
+        );
+        // Nothing qualifies: the (empty) API base, so the request fails like every other one.
+        assert_eq!(pick_auth_base("", "", "https://auth.workedin.ca"), "");
     }
 
     #[test]

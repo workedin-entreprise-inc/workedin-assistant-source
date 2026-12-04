@@ -10600,7 +10600,7 @@ checksum = "3c5a8a033ef9b208ec8b5946761958ed2b2693ac49b04f647fdc013000870b8f"
 
 [[package]]
 name = "workedin-assistant"
-version = "1.4.11"
+version = "1.4.12"
 dependencies = [
  "android-wakelock",
  "android_logger",
